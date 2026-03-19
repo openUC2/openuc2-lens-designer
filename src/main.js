@@ -17,13 +17,11 @@ const btnFit         = document.getElementById("btn-fit");
 const btnWireframe   = document.getElementById("btn-wireframe");
 const infoBadge      = document.getElementById("info-badge");
 
-const paramRadius    = document.getElementById("param-radius");
-const paramThickness = document.getElementById("param-thickness");
-const paramDiameter  = document.getElementById("param-diameter");
-const paramAxisHole  = document.getElementById("param-axis-hole");
-const paramAxisDia   = document.getElementById("param-axis-dia");
-const paramZOffset   = document.getElementById("param-z-offset");
-const paramFilename  = document.getElementById("param-filename");
+const paramEdgeThickness = document.getElementById("param-edge-thickness");
+const paramDiameter      = document.getElementById("param-diameter");
+const paramAxisHole      = document.getElementById("param-axis-hole");
+const paramAxisDia       = document.getElementById("param-axis-dia");
+const paramFilename      = document.getElementById("param-filename");
 
 function setStatus(text, type) {
   statusTextEl.textContent = text;
@@ -39,7 +37,7 @@ function showError(msg) {
 const canvas   = document.getElementById("three-canvas");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(window.devicePixelRatio);
-renderer.setClearColor(0x0e1117, 1);
+renderer.setClearColor(0x0a1628, 1);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.2;
 
@@ -51,14 +49,12 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 
-// Lights
 scene.add(new THREE.AmbientLight(0xffffff, 0.5));
 const d1 = new THREE.DirectionalLight(0xffffff, 1.0);  d1.position.set(50, 80, 60);  scene.add(d1);
 const d2 = new THREE.DirectionalLight(0x88aaff, 0.4);  d2.position.set(-40, 20, -30); scene.add(d2);
 const d3 = new THREE.DirectionalLight(0xffaa88, 0.2);  d3.position.set(0, -50, 20);  scene.add(d3);
 
-// Grid + Axes
-const grid = new THREE.GridHelper(100, 50, 0x1a2030, 0x141a24);
+const grid = new THREE.GridHelper(100, 50, 0x0d2244, 0x091a38);
 grid.position.y = -0.01;
 scene.add(grid);
 scene.add(new THREE.AxesHelper(15));
@@ -94,9 +90,9 @@ function fitCamera(mesh) {
 
 function makeMaterial() {
   return wireframeMode
-    ? new THREE.MeshBasicMaterial({ color: 0x58a6ff, wireframe: true })
+    ? new THREE.MeshBasicMaterial({ color: 0x1f9c7c, wireframe: true })
     : new THREE.MeshPhysicalMaterial({
-        color: 0x9aa8b8, metalness: 0.55, roughness: 0.35,
+        color: 0x8a9ab4, metalness: 0.55, roughness: 0.35,
         clearcoat: 0.1, side: THREE.DoubleSide,
       });
 }
@@ -181,8 +177,39 @@ function displayShape(oc, shape) {
   fitCamera(currentMesh);
 }
 
+// ─── Helper: get Z bounding box from tessellated vertices ───────────
+// (More reliable than Bnd_Box.Get with embind reference params)
+function getZBounds(oc, shape) {
+  new oc.BRepMesh_IncrementalMesh_2(shape, 1.0, false, 1.0, false);
+  let zMin = Infinity, zMax = -Infinity;
+
+  const exp = new oc.TopExp_Explorer_2(
+    shape, oc.TopAbs_ShapeEnum.TopAbs_FACE, oc.TopAbs_ShapeEnum.TopAbs_SHAPE
+  );
+  while (exp.More()) {
+    const face = oc.TopoDS.Face_1(exp.Current());
+    const loc  = new oc.TopLoc_Location_1();
+    const hTri = oc.BRep_Tool.Triangulation(face, loc, 0);
+    if (!hTri.IsNull()) {
+      const tri  = hTri.get();
+      const trsf = loc.Transformation();
+      for (let i = 1; i <= tri.NbNodes(); i++) {
+        const p = tri.Node(i).Transformed(trsf);
+        const z = p.Z();
+        if (z < zMin) zMin = z;
+        if (z > zMax) zMax = z;
+        p.delete();
+      }
+    }
+    exp.Next();
+  }
+  exp.delete();
+  return { zMin, zMax };
+}
+
 // ─── INIT OPENCASCADE ────────────────────────────────────────────────
 let oc, originalShape, resultShape;
+let partZMin = 0, partZMax = 10; // will be computed from bounding box
 
 try {
   loadingText.textContent = "Loading OpenCascade WASM...";
@@ -194,8 +221,7 @@ try {
   setStatus("OCC ready — loading STEP...", "loading");
   loadingText.textContent = "Parsing STEP file...";
 
-  // Fetch STEP from /public via Vite
-  const resp = await fetch("/MAS_-_2000_-_GENERIC.stp");
+  const resp = await fetch(import.meta.env.BASE_URL + "MAS_-_2000_-_GENERIC.stp");
   if (!resp.ok) throw new Error("Could not fetch STP file");
   const stepText = await resp.text();
 
@@ -209,6 +235,12 @@ try {
   reader.TransferRoots(new oc.Message_ProgressRange_1());
   originalShape = reader.OneShape();
   reader.delete();
+
+  // Compute the actual Z bounds of the loaded part
+  const bounds = getZBounds(oc, originalShape);
+  partZMin = bounds.zMin;
+  partZMax = bounds.zMax;
+  console.log(`Part Z bounds: ${partZMin.toFixed(2)} → ${partZMax.toFixed(2)}`);
 
   displayShape(oc, originalShape);
   resultShape = null;
@@ -227,116 +259,104 @@ try {
 }
 
 // ─── GENERATE CUT ────────────────────────────────────────────────────
+//
+// Two simple cylinder boolean subtractions:
+//
+//   1) Lens pocket:  Ø = lens diameter, depth = edgeThickness / 2
+//      Positioned at the BOTTOM face of the part (z = partZMin).
+//      The cylinder extends from partZMin upward by cutHeight,
+//      removing material from the face inward.
+//
+//   2) Axis hole:    Ø = axis diameter, goes through the entire part.
+//
 btnGenerate.addEventListener("click", async () => {
   if (!oc || !originalShape) return;
 
-  const R       = parseFloat(paramRadius.value);
+  const edgeT   = parseFloat(paramEdgeThickness.value);
   const D       = parseFloat(paramDiameter.value);
-  const zOff    = parseFloat(paramZOffset.value);
   const doAxis  = paramAxisHole.checked;
   const axisDia = parseFloat(paramAxisDia.value);
-  const halfD   = D / 2;
 
-  if (isNaN(R)  || isNaN(D) || R <= 0 ||  D <= 0) {
+  if (isNaN(edgeT) || isNaN(D) || edgeT <= 0 || D <= 0) {
     setStatus("Invalid parameters", "error"); return;
   }
-  if (halfD >= R) {
-    setStatus("Lens diameter/2 must be < radius", "error"); return;
-  }
+
+  const halfD     = D / 2;
+  const cutHeight = edgeT / 2;
 
   errorLog.style.display = "none";
   btnGenerate.disabled = true;
   processingOvl.classList.add("active");
-  setStatus("Creating lens pocket...", "loading");
+  setStatus("Cutting lens pocket cylinder...", "loading");
   await new Promise(r => setTimeout(r, 50));
 
   try {
-    // Sphere: radius R, center at (0, 0, zOff - R)
-    // Top of sphere at z = zOff, curving down into the holder body.
-    // The cap sag = R - sqrt(R² - halfD²)
-    const sphereOp  = new oc.BRepPrimAPI_MakeSphere_1(R);
-    const sphereRaw = sphereOp.Shape();
-    const tSph      = new oc.gp_Trsf_1();
-    tSph.SetTranslation_1(new oc.gp_Vec_4(0, 0, zOff/2 - R));
-    const sphX      = new oc.BRepBuilderAPI_Transform_2(sphereRaw, tSph, true);
-    const sphereM   = sphX.Shape();
+    // ── 1) Lens pocket cylinder ──
+    // MakeCylinder creates along +Z from origin with given radius & height.
+    // We translate it so its bottom sits at partZMin and it extends upward
+    // by cutHeight into the part body.
+    //
+    //   Bottom of cylinder: z = partZMin
+    //   Top of cylinder:    z = partZMin + cutHeight
+    //
+    // This removes a disc of material from the bottom face.
 
-    // Cylinder to clip sphere to lens diameter
-    const cylH   = 2 * R + 10;
-    const cylOp  = new oc.BRepPrimAPI_MakeCylinder_1(halfD, cylH);
-    const cylRaw = cylOp.Shape();
-    const tCyl   = new oc.gp_Trsf_1();
-    tCyl.SetTranslation_1(new oc.gp_Vec_4(0, 0, zOff - cylH));
-    const cylX   = new oc.BRepBuilderAPI_Transform_2(cylRaw, tCyl, true);
-    const cylM   = cylX.Shape();
+    const lensCylOp  = new oc.BRepPrimAPI_MakeCylinder_1(halfD, cutHeight);
+    const lensCylRaw = lensCylOp.Shape();
 
-    // Pocket = intersection of sphere and cylinder
-    setStatus("Boolean intersection (cap)...", "loading");
-    await new Promise(r => setTimeout(r, 20));
-    const common = new oc.BRepAlgoAPI_Common_3(sphereM, cylM, new oc.Message_ProgressRange_1());
-    if (common.HasErrors()) throw new Error("BRepAlgoAPI_Common failed");
-    const pocket = common.Shape();
+    const tLens = new oc.gp_Trsf_1();
+    tLens.SetTranslation_1(new oc.gp_Vec_4(0, 0, partZMin));
+    const lensX = new oc.BRepBuilderAPI_Transform_2(lensCylRaw, tLens, true);
+    const lensM = lensX.Shape();
 
-    // Cut pocket from holder
-    setStatus("Boolean cut (pocket from holder)...", "loading");
-    await new Promise(r => setTimeout(r, 20));
-    const cut1 = new oc.BRepAlgoAPI_Cut_3(originalShape, pocket, new oc.Message_ProgressRange_1());
-    if (cut1.HasErrors()) throw new Error("BRepAlgoAPI_Cut (pocket) failed");
+    const cut1 = new oc.BRepAlgoAPI_Cut_3(
+      originalShape, lensM, new oc.Message_ProgressRange_1()
+    );
+    if (cut1.HasErrors()) throw new Error("BRepAlgoAPI_Cut (lens pocket) failed");
     let result = cut1.Shape();
 
-    // Cylindrical shoulder of depth t (full edge thickness): flat shelf where the lens edge rests
-    setStatus("Cutting lens edge shoulder...", "loading");
-    await new Promise(r => setTimeout(r, 20));
-    const shoulderOp  = new oc.BRepPrimAPI_MakeCylinder_1(halfD, 1);
-    const shoulderRaw = shoulderOp.Shape();
-    const tShoulder   = new oc.gp_Trsf_1();
-    tShoulder.SetTranslation_1(new oc.gp_Vec_4(0, 0, zOff - 1));
-    const shoulderX   = new oc.BRepBuilderAPI_Transform_2(shoulderRaw, tShoulder, true);
-    const shoulderM   = shoulderX.Shape();
-    const cut1b = new oc.BRepAlgoAPI_Cut_3(result, shoulderM, new oc.Message_ProgressRange_1());
-    if (cut1b.HasErrors()) throw new Error("BRepAlgoAPI_Cut (lens shoulder) failed");
-    result = cut1b.Shape();
-
-    // Optional axis through-hole
+    // ── 2) Optical axis through-hole ──
     if (doAxis && axisDia > 0) {
       setStatus("Cutting optical axis hole...", "loading");
       await new Promise(r => setTimeout(r, 20));
 
-      const hH   = 200;
-      const hOp  = new oc.BRepPrimAPI_MakeCylinder_1(axisDia / 2, hH);
-      const hRaw = hOp.Shape();
-      const tH   = new oc.gp_Trsf_1();
-      tH.SetTranslation_1(new oc.gp_Vec_4(0, 0, -hH / 2));
-      const hX   = new oc.BRepBuilderAPI_Transform_2(hRaw, tH, true);
-      const hM   = hX.Shape();
+      // Tall cylinder centered on Z, spanning well beyond the part
+      const holeH   = (partZMax - partZMin) + 100;
+      const holeOp  = new oc.BRepPrimAPI_MakeCylinder_1(axisDia / 2, holeH);
+      const holeRaw = holeOp.Shape();
 
-      const cut2 = new oc.BRepAlgoAPI_Cut_3(result, hM, new oc.Message_ProgressRange_1());
-      if (cut2.HasErrors()) throw new Error("BRepAlgoAPI_Cut (axis) failed");
+      const tHole = new oc.gp_Trsf_1();
+      tHole.SetTranslation_1(new oc.gp_Vec_4(0, 0, partZMin - 50));
+      const holeX = new oc.BRepBuilderAPI_Transform_2(holeRaw, tHole, true);
+      const holeM = holeX.Shape();
+
+      const cut2 = new oc.BRepAlgoAPI_Cut_3(
+        result, holeM, new oc.Message_ProgressRange_1()
+      );
+      if (cut2.HasErrors()) throw new Error("BRepAlgoAPI_Cut (axis hole) failed");
       result = cut2.Shape();
-      hOp.delete(); tH.delete(); hX.delete();
+
+      holeOp.delete(); tHole.delete(); holeX.delete();
     }
 
     resultShape = result;
+
     setStatus("Tessellating...", "loading");
     await new Promise(r => setTimeout(r, 20));
     displayShape(oc, resultShape);
 
-    const sag = R - Math.sqrt(R * R - halfD * halfD);
     infoBadge.style.display = "block";
     infoBadge.innerHTML =
-      `<strong>Pocket:</strong> R=${R}  D=${D}  t=${1}<br>` +
-      `<strong>Sag:</strong> ${sag.toFixed(3)} mm<br>` +
-      `<strong>Edge seat depth:</strong> ${1} mm` +
-      (doAxis ? `<br><strong>Axis hole:</strong> Ø${axisDia}` : "");
+      `<strong>Lens pocket:</strong> Ø${D} × ${cutHeight.toFixed(2)} mm deep<br>` +
+      `<strong>Edge thickness:</strong> ${edgeT} mm (cut = half)<br>` +
+      `<strong>Face at Z:</strong> ${partZMin.toFixed(2)} mm` +
+      (doAxis ? `<br><strong>Axis hole:</strong> Ø${axisDia} mm (through)` : "");
 
     btnExportStep.disabled = false;
     btnExportStl.disabled  = false;
-    setStatus("Done — cut applied", "ready");
+    setStatus("Done — cuts applied", "ready");
 
-    sphereOp.delete(); tSph.delete(); sphX.delete();
-    cylOp.delete();    tCyl.delete(); cylX.delete();
-    common.delete();   cut1.delete();
-    shoulderOp.delete(); tShoulder.delete(); shoulderX.delete(); cut1b.delete();
+    lensCylOp.delete(); tLens.delete(); lensX.delete(); cut1.delete();
 
   } catch (err) {
     console.error("Generate error:", err);
@@ -360,7 +380,7 @@ btnReset.addEventListener("click", () => {
   setStatus("Reset to original", "ready");
 });
 
-// ─── EXPORT HELPERS ──────────────────────────────────────────────────
+// ─── EXPORT ──────────────────────────────────────────────────────────
 function download(data, filename) {
   const blob = new Blob([data], { type: "application/octet-stream" });
   const a = document.createElement("a");
@@ -407,12 +427,12 @@ btnExportStl.addEventListener("click", () => {
   }
 });
 
-// ─── VIEWPORT BUTTONS ────────────────────────────────────────────────
+// ─── VIEWPORT ────────────────────────────────────────────────────────
 btnFit.addEventListener("click", () => { if (currentMesh) fitCamera(currentMesh); });
 
 btnWireframe.addEventListener("click", () => {
   wireframeMode = !wireframeMode;
-  btnWireframe.style.color = wireframeMode ? "#58a6ff" : "";
+  btnWireframe.style.color = wireframeMode ? "#1f9c7c" : "";
   if (currentMesh) {
     currentMesh.material.dispose();
     currentMesh.material = makeMaterial();

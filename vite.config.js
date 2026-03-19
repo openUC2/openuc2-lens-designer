@@ -3,6 +3,7 @@ import wasm from "vite-plugin-wasm";
 import topLevelAwait from "vite-plugin-top-level-await";
 
 export default defineConfig({
+  base: "/openuc2-lens-designer/",
   plugins: [
     wasm(),
     topLevelAwait(),

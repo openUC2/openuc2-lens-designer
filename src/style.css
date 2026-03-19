@@ -1,31 +1,50 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=DM+Sans:wght@400;500;600;700&display=swap');
+@font-face {
+  font-family: 'Objectivity';
+  src: url('/Objectivity-Light.otf') format('opentype');
+  font-weight: 300;
+  font-style: normal;
+}
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&display=swap');
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 :root {
-  --bg: #0e1117;
-  --panel: #161b22;
-  --panel-border: #30363d;
-  --accent: #58a6ff;
-  --accent-dim: #1f3a5f;
-  --text: #e6edf3;
-  --text-dim: #8b949e;
-  --success: #3fb950;
+  /* openUC2 brand palette */
+  --uc2-blue: #023773;
+  --uc2-blue-dark: #01254d;
+  --uc2-blue-light: #0a4a94;
+  --uc2-green: #85b918;
+  --uc2-green-dim: #5a7e10;
+  --uc2-turquoise: #1f9c7c;
+  --uc2-grey-light: #FAF9F9;
+  --uc2-grey: #999999;
+
+  /* UI tokens mapped from brand */
+  --bg: #0a1628;
+  --panel: var(--uc2-blue-dark);
+  --panel-border: #0d3466;
+  --accent: var(--uc2-green);
+  --accent-dim: #3a5a0a;
+  --text: #e8ecf2;
+  --text-dim: #8a9ab4;
+  --success: var(--uc2-green);
   --warning: #d29922;
   --danger: #f85149;
-  --input-bg: #0d1117;
-  --input-border: #30363d;
+  --input-bg: #071225;
+  --input-border: #1a4080;
 }
 
 html, body { height: 100%; overflow: hidden; }
 
 body {
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'Objectivity', 'IBM Plex Mono', sans-serif;
   background: var(--bg);
   color: var(--text);
   display: flex;
 }
 
+/* ─── SIDEBAR ─────────────────────────────────────────── */
 .sidebar {
   width: 340px;
   min-width: 340px;
@@ -40,21 +59,35 @@ body {
 .sidebar-header {
   padding: 20px 24px 16px;
   border-bottom: 1px solid var(--panel-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sidebar-header .logo-row {
+  display: flex;
+  align-items: center;
+  gap: 0px;
+}
+
+.sidebar-header .logo-row img {
+  height: 32px;
+  width: auto;
 }
 
 .sidebar-header h1 {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  color: var(--accent);
+  font-family: 'Objectivity', sans-serif;
+  font-size: 13px;
+  font-weight: 300;
+  letter-spacing: 2px;
+  color: var(--uc2-green);
   text-transform: uppercase;
 }
 
 .sidebar-header p {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--text-dim);
-  margin-top: 4px;
+  font-family: 'IBM Plex Mono', monospace;
 }
 
 .param-section {
@@ -63,11 +96,11 @@ body {
 }
 
 .param-section h3 {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  font-weight: 500;
+  font-family: 'Objectivity', sans-serif;
+  font-size: 10px;
+  font-weight: 300;
   text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 2px;
   color: var(--text-dim);
   margin-bottom: 14px;
 }
@@ -81,12 +114,12 @@ body {
   align-items: center;
   justify-content: space-between;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 300;
   margin-bottom: 6px;
 }
 
 .param-group label span.unit {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'IBM Plex Mono', monospace;
   font-size: 11px;
   color: var(--text-dim);
 }
@@ -96,9 +129,9 @@ body {
   width: 100%;
   background: var(--input-bg);
   border: 1px solid var(--input-border);
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--text);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'IBM Plex Mono', monospace;
   font-size: 14px;
   padding: 8px 12px;
   outline: none;
@@ -108,18 +141,20 @@ body {
 .param-group input[type="text"] { font-size: 13px; }
 
 .param-group input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-dim);
+  border-color: var(--uc2-green);
+  box-shadow: 0 0 0 2px rgba(133, 185, 24, 0.15);
 }
 
+/* ─── BUTTONS ─────────────────────────────────────────── */
 .btn {
   width: 100%;
   padding: 10px 16px;
   border: none;
-  border-radius: 6px;
-  font-family: 'DM Sans', sans-serif;
+  border-radius: 4px;
+  font-family: 'Objectivity', sans-serif;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 300;
+  letter-spacing: 0.5px;
   cursor: pointer;
   transition: all 0.15s;
   display: flex;
@@ -128,20 +163,31 @@ body {
   gap: 8px;
 }
 
-.btn-primary { background: var(--accent); color: #000; }
-.btn-primary:hover { background: #79c0ff; }
-.btn-primary:disabled { background: var(--accent-dim); color: var(--text-dim); cursor: not-allowed; }
+.btn-primary {
+  background: var(--uc2-green);
+  color: #000;
+}
+.btn-primary:hover { background: #96d01c; }
+.btn-primary:disabled {
+  background: var(--accent-dim);
+  color: var(--text-dim);
+  cursor: not-allowed;
+}
 
-.btn-secondary { background: var(--panel-border); color: var(--text); }
-.btn-secondary:hover { background: #484f58; }
+.btn-secondary {
+  background: var(--panel-border);
+  color: var(--text);
+}
+.btn-secondary:hover { background: var(--uc2-blue-light); }
 .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .export-row { display: flex; gap: 8px; margin-top: 8px; }
 .export-row .btn { flex: 1; }
 
+/* ─── STATUS BAR ──────────────────────────────────────── */
 #status-bar {
   padding: 12px 24px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'IBM Plex Mono', monospace;
   font-size: 11px;
   color: var(--text-dim);
   border-top: 1px solid var(--panel-border);
@@ -157,11 +203,12 @@ body {
   background: var(--text-dim); flex-shrink: 0;
 }
 #status-bar .dot.loading { background: var(--warning); animation: pulse 1s ease-in-out infinite; }
-#status-bar .dot.ready   { background: var(--success); }
+#status-bar .dot.ready   { background: var(--uc2-green); }
 #status-bar .dot.error   { background: var(--danger); }
 
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
 
+/* ─── VIEWPORT ────────────────────────────────────────── */
 .viewport { flex: 1; position: relative; background: var(--bg); }
 #three-canvas { width: 100%; height: 100%; display: block; }
 
@@ -173,54 +220,66 @@ body {
 .viewport-btn {
   width: 36px; height: 36px;
   background: var(--panel); border: 1px solid var(--panel-border);
-  border-radius: 6px; color: var(--text-dim);
+  border-radius: 4px; color: var(--text-dim);
   display: flex; align-items: center; justify-content: center;
   cursor: pointer; font-size: 14px; transition: all 0.15s;
 }
 .viewport-btn:hover { background: var(--panel-border); color: var(--text); }
 
+/* ─── LOADING OVERLAY ─────────────────────────────────── */
 #loading-overlay {
   position: fixed; inset: 0;
-  background: rgba(14,17,23,0.92);
+  background: rgba(2, 55, 115, 0.95);
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
-  z-index: 100; gap: 20px;
+  z-index: 100; gap: 24px;
   transition: opacity 0.4s;
 }
 #loading-overlay.hidden { opacity: 0; pointer-events: none; }
 
+#loading-overlay img.loading-logo {
+  height: 48px;
+  width: auto;
+  margin-bottom: 8px;
+}
+
 .loader {
-  width: 48px; height: 48px;
-  border: 3px solid var(--panel-border);
-  border-top-color: var(--accent);
+  width: 40px; height: 40px;
+  border: 3px solid rgba(255,255,255,0.15);
+  border-top-color: var(--uc2-green);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 #loading-text {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 13px; color: var(--text-dim);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12px; color: rgba(255,255,255,0.6);
 }
 
+/* ─── PROCESSING OVERLAY ──────────────────────────────── */
 #processing-overlay {
   position: absolute; inset: 0;
-  background: rgba(14,17,23,0.8);
+  background: rgba(10,22,40,0.8);
   display: none; flex-direction: column;
   align-items: center; justify-content: center;
   z-index: 10; gap: 16px;
 }
 #processing-overlay.active { display: flex; }
 
+/* ─── INFO BADGE ──────────────────────────────────────── */
 .info-badge {
   position: absolute; bottom: 16px; left: 16px;
   background: var(--panel); border: 1px solid var(--panel-border);
-  border-radius: 8px; padding: 10px 14px;
-  font-family: 'JetBrains Mono', monospace;
+  border-left: 3px solid var(--uc2-green);
+  border-radius: 2px 6px 6px 2px;
+  padding: 10px 14px;
+  font-family: 'IBM Plex Mono', monospace;
   font-size: 11px; color: var(--text-dim); line-height: 1.6;
 }
 .info-badge strong { color: var(--text); font-weight: 500; }
 
+/* ─── CHECKBOX ────────────────────────────────────────── */
 .checkbox-group {
   display: flex; align-items: center; gap: 8px;
   margin-bottom: 12px; font-size: 13px;
@@ -228,10 +287,10 @@ body {
 .checkbox-group input[type="checkbox"] {
   appearance: none; width: 18px; height: 18px;
   background: var(--input-bg); border: 1px solid var(--input-border);
-  border-radius: 4px; cursor: pointer; position: relative; flex-shrink: 0;
+  border-radius: 3px; cursor: pointer; position: relative; flex-shrink: 0;
 }
 .checkbox-group input[type="checkbox"]:checked {
-  background: var(--accent); border-color: var(--accent);
+  background: var(--uc2-green); border-color: var(--uc2-green);
 }
 .checkbox-group input[type="checkbox"]:checked::after {
   content: '✓'; position: absolute; color: #000;
@@ -239,11 +298,12 @@ body {
   top: 50%; left: 50%; transform: translate(-50%,-50%);
 }
 
+/* ─── ERROR LOG ───────────────────────────────────────── */
 #error-log {
   display: none; margin-top: 10px; padding: 10px;
-  background: #1a0000; border: 1px solid var(--danger);
-  border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
+  background: #1a0505; border: 1px solid var(--danger);
+  border-radius: 4px;
+  font-family: 'IBM Plex Mono', monospace;
   font-size: 11px; color: var(--danger);
   max-height: 120px; overflow-y: auto;
   white-space: pre-wrap; word-break: break-all;
