@@ -231,15 +231,13 @@ btnGenerate.addEventListener("click", async () => {
   if (!oc || !originalShape) return;
 
   const R       = parseFloat(paramRadius.value);
-  const t       = parseFloat(paramThickness.value);
   const D       = parseFloat(paramDiameter.value);
   const zOff    = parseFloat(paramZOffset.value);
   const doAxis  = paramAxisHole.checked;
   const axisDia = parseFloat(paramAxisDia.value);
   const halfD   = D / 2;
-  const halfT   = t / 2;
 
-  if (isNaN(R) || isNaN(t) || isNaN(D) || R <= 0 || t <= 0 || D <= 0) {
+  if (isNaN(R)  || isNaN(D) || R <= 0 ||  D <= 0) {
     setStatus("Invalid parameters", "error"); return;
   }
   if (halfD >= R) {
@@ -259,7 +257,7 @@ btnGenerate.addEventListener("click", async () => {
     const sphereOp  = new oc.BRepPrimAPI_MakeSphere_1(R);
     const sphereRaw = sphereOp.Shape();
     const tSph      = new oc.gp_Trsf_1();
-    tSph.SetTranslation_1(new oc.gp_Vec_4(0, 0, zOff - R));
+    tSph.SetTranslation_1(new oc.gp_Vec_4(0, 0, zOff/2 - R));
     const sphX      = new oc.BRepBuilderAPI_Transform_2(sphereRaw, tSph, true);
     const sphereM   = sphX.Shape();
 
@@ -285,6 +283,19 @@ btnGenerate.addEventListener("click", async () => {
     const cut1 = new oc.BRepAlgoAPI_Cut_3(originalShape, pocket, new oc.Message_ProgressRange_1());
     if (cut1.HasErrors()) throw new Error("BRepAlgoAPI_Cut (pocket) failed");
     let result = cut1.Shape();
+
+    // Cylindrical shoulder of depth t (full edge thickness): flat shelf where the lens edge rests
+    setStatus("Cutting lens edge shoulder...", "loading");
+    await new Promise(r => setTimeout(r, 20));
+    const shoulderOp  = new oc.BRepPrimAPI_MakeCylinder_1(halfD, 1);
+    const shoulderRaw = shoulderOp.Shape();
+    const tShoulder   = new oc.gp_Trsf_1();
+    tShoulder.SetTranslation_1(new oc.gp_Vec_4(0, 0, zOff - 1));
+    const shoulderX   = new oc.BRepBuilderAPI_Transform_2(shoulderRaw, tShoulder, true);
+    const shoulderM   = shoulderX.Shape();
+    const cut1b = new oc.BRepAlgoAPI_Cut_3(result, shoulderM, new oc.Message_ProgressRange_1());
+    if (cut1b.HasErrors()) throw new Error("BRepAlgoAPI_Cut (lens shoulder) failed");
+    result = cut1b.Shape();
 
     // Optional axis through-hole
     if (doAxis && axisDia > 0) {
@@ -313,9 +324,9 @@ btnGenerate.addEventListener("click", async () => {
     const sag = R - Math.sqrt(R * R - halfD * halfD);
     infoBadge.style.display = "block";
     infoBadge.innerHTML =
-      `<strong>Pocket:</strong> R=${R}  D=${D}  t=${t}<br>` +
+      `<strong>Pocket:</strong> R=${R}  D=${D}  t=${1}<br>` +
       `<strong>Sag:</strong> ${sag.toFixed(3)} mm<br>` +
-      `<strong>Depth at center:</strong> ${halfT.toFixed(3)} mm` +
+      `<strong>Edge seat depth:</strong> ${1} mm` +
       (doAxis ? `<br><strong>Axis hole:</strong> Ø${axisDia}` : "");
 
     btnExportStep.disabled = false;
@@ -325,6 +336,7 @@ btnGenerate.addEventListener("click", async () => {
     sphereOp.delete(); tSph.delete(); sphX.delete();
     cylOp.delete();    tCyl.delete(); cylX.delete();
     common.delete();   cut1.delete();
+    shoulderOp.delete(); tShoulder.delete(); shoulderX.delete(); cut1b.delete();
 
   } catch (err) {
     console.error("Generate error:", err);
