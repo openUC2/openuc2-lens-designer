@@ -140,6 +140,29 @@ body {
 
 .param-group input[type="text"] { font-size: 13px; }
 
+.param-group select.input-select {
+  width: 100%;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  padding: 8px 12px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.2s;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238a9ab4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+.param-group select.input-select:focus {
+  border-color: var(--uc2-green);
+  box-shadow: 0 0 0 2px rgba(133, 185, 24, 0.15);
+}
+
 .param-group input:focus {
   border-color: var(--uc2-green);
   box-shadow: 0 0 0 2px rgba(133, 185, 24, 0.15);

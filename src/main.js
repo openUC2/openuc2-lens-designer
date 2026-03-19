@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { FontLoader } from "three/addons/loaders/FontLoader.js";
 import initOpenCascade from "opencascade.js/dist/opencascade.full.js";
+import helvetikerFont from "three/examples/fonts/helvetiker_regular.typeface.json";
 
 // ─── DOM REFS ────────────────────────────────────────────────────────
 const loadingOverlay = document.getElementById("loading-overlay");
@@ -22,6 +24,15 @@ const paramDiameter      = document.getElementById("param-diameter");
 const paramAxisHole      = document.getElementById("param-axis-hole");
 const paramAxisDia       = document.getElementById("param-axis-dia");
 const paramFilename      = document.getElementById("param-filename");
+
+const paramTextEnable  = document.getElementById("param-text-enable");
+const paramTextContent = document.getElementById("param-text-content");
+const paramTextSize    = document.getElementById("param-text-size");
+const paramTextDepth   = document.getElementById("param-text-depth");
+const paramTextFace    = document.getElementById("param-text-face");
+
+// ─── FONT ────────────────────────────────────────────────────────────
+const font = new FontLoader().parse(helvetikerFont);
 
 function setStatus(text, type) {
   statusTextEl.textContent = text;
@@ -177,6 +188,31 @@ function displayShape(oc, shape) {
   fitCamera(currentMesh);
 }
 
+// ─── Helper: build an OCC wire from an array of THREE.Vector2 points ─
+// Points are placed on the XY plane at the given Z coordinate.
+// offsetX / offsetY shift the entire contour (used for centering).
+function makeWireFromPoints(oc, points, offsetX, offsetY, z) {
+  const wBuilder = new oc.BRepBuilderAPI_MakeWire_1();
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    // Skip degenerate (zero-length) edges
+    if (Math.sqrt(dx * dx + dy * dy) < 1e-4) continue;
+    const gp1    = new oc.gp_Pnt_3(a.x - offsetX, a.y - offsetY, z);
+    const gp2    = new oc.gp_Pnt_3(b.x - offsetX, b.y - offsetY, z);
+    const edgeMk = new oc.BRepBuilderAPI_MakeEdge_3(gp1, gp2);
+    if (edgeMk.IsDone()) wBuilder.Add_1(edgeMk.Edge());
+    edgeMk.delete(); gp1.delete(); gp2.delete();
+  }
+  if (!wBuilder.IsDone()) { wBuilder.delete(); return null; }
+  const wire = wBuilder.Wire();
+  wBuilder.delete();
+  return wire;
+}
+
 // ─── Helper: get Z bounding box from tessellated vertices ───────────
 // (More reliable than Bnd_Box.Get with embind reference params)
 function getZBounds(oc, shape) {
@@ -272,10 +308,15 @@ try {
 btnGenerate.addEventListener("click", async () => {
   if (!oc || !originalShape) return;
 
-  const edgeT   = parseFloat(paramEdgeThickness.value);
-  const D       = parseFloat(paramDiameter.value);
-  const doAxis  = paramAxisHole.checked;
-  const axisDia = parseFloat(paramAxisDia.value);
+  const edgeT      = parseFloat(paramEdgeThickness.value);
+  const D          = parseFloat(paramDiameter.value);
+  const doAxis     = paramAxisHole.checked;
+  const axisDia    = parseFloat(paramAxisDia.value);
+  const doText     = paramTextEnable.checked;
+  const textStr    = paramTextContent.value.trim();
+  const textSize   = parseFloat(paramTextSize.value)   || 3;
+  const textDepth  = parseFloat(paramTextDepth.value)  || 0.5;
+  const textFaceId = paramTextFace.value; // "top" | "bottom"
 
   if (isNaN(edgeT) || isNaN(D) || edgeT <= 0 || D <= 0) {
     setStatus("Invalid parameters", "error"); return;
@@ -339,6 +380,79 @@ btnGenerate.addEventListener("click", async () => {
       holeOp.delete(); tHole.delete(); holeX.delete();
     }
 
+    // ── 3) Text emboss ──
+    if (doText && textStr) {
+      setStatus("Embossing text…", "loading");
+      await new Promise(r => setTimeout(r, 20));
+
+      // Generate 2-D glyph outline shapes via the Three.js font
+      const shapes = font.generateShapes(textStr, textSize);
+
+      // Compute bounding box of all glyph points for centering
+      let bMinX = Infinity, bMaxX = -Infinity;
+      let bMinY = Infinity, bMaxY = -Infinity;
+      for (const shape of shapes) {
+        for (const pt of shape.getPoints(8)) {
+          if (pt.x < bMinX) bMinX = pt.x; if (pt.x > bMaxX) bMaxX = pt.x;
+          if (pt.y < bMinY) bMinY = pt.y; if (pt.y > bMaxY) bMaxY = pt.y;
+        }
+      }
+      const cx = (bMinX + bMaxX) / 2;
+      const cy = (bMinY + bMaxY) / 2;
+
+      // Place the face on the chosen part face, extrude inward
+      const faceZ     = textFaceId === "bottom" ? partZMin : partZMax;
+      const prismDirZ = textFaceId === "bottom" ? textDepth : -textDepth;
+
+      let textSolid = null;
+      for (const shape of shapes) {
+        try {
+          const outerPts  = shape.getPoints(8);
+          const outerWire = makeWireFromPoints(oc, outerPts, cx, cy, faceZ);
+          if (!outerWire) continue;
+
+          const faceMk = new oc.BRepBuilderAPI_MakeFace_15(outerWire, false);
+
+          // Add inner contours (holes like the inside of 'O', 'B', …)
+          for (const hole of shape.holes) {
+            const holeWire = makeWireFromPoints(oc, hole.getPoints(8), cx, cy, faceZ);
+            if (holeWire) faceMk.Add(holeWire);
+          }
+
+          if (!faceMk.IsDone()) { faceMk.delete(); continue; }
+          const face = faceMk.Face();
+          faceMk.delete();
+
+          const prismVec = new oc.gp_Vec_4(0, 0, prismDirZ);
+          const prism    = new oc.BRepPrimAPI_MakePrism_1(face, prismVec, false, true);
+          const charSolid = prism.Shape();
+          prism.delete(); prismVec.delete();
+
+          if (!textSolid) {
+            textSolid = charSolid;
+          } else {
+            // Union all character solids into one tool shape before cutting
+            const fuse = new oc.BRepAlgoAPI_Fuse_3(
+              textSolid, charSolid, new oc.Message_ProgressRange_1()
+            );
+            if (!fuse.HasErrors()) textSolid = fuse.Shape();
+            fuse.delete();
+          }
+        } catch (glyphErr) {
+          console.warn("Text glyph skipped:", glyphErr);
+        }
+      }
+
+      if (textSolid) {
+        const cutText = new oc.BRepAlgoAPI_Cut_3(
+          result, textSolid, new oc.Message_ProgressRange_1()
+        );
+        if (cutText.HasErrors()) throw new Error("BRepAlgoAPI_Cut (text emboss) failed");
+        result = cutText.Shape();
+        cutText.delete();
+      }
+    }
+
     resultShape = result;
 
     setStatus("Tessellating...", "loading");
@@ -350,7 +464,8 @@ btnGenerate.addEventListener("click", async () => {
       `<strong>Lens pocket:</strong> Ø${D} × ${cutHeight.toFixed(2)} mm deep<br>` +
       `<strong>Edge thickness:</strong> ${edgeT} mm (cut = half)<br>` +
       `<strong>Face at Z:</strong> ${partZMin.toFixed(2)} mm` +
-      (doAxis ? `<br><strong>Axis hole:</strong> Ø${axisDia} mm (through)` : "");
+      (doAxis ? `<br><strong>Axis hole:</strong> Ø${axisDia} mm (through)` : "") +
+      (doText && textStr ? `<br><strong>Text emboss:</strong> "${textStr}" · ${textSize} mm · ${textDepth} mm deep (${textFaceId})` : "");
 
     btnExportStep.disabled = false;
     btnExportStl.disabled  = false;
